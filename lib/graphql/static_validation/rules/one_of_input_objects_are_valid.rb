@@ -11,7 +11,7 @@ module GraphQL
       def on_input_object(node, parent)
         return super unless parent.is_a?(GraphQL::Language::Nodes::Argument)
 
-        parent_type = get_parent_type(context, parent)
+        parent_type = get_parent_type
         return super unless parent_type && parent_type.kind.input_object?
         # Its kind is INPUT_OBJECT, so it's an input object class:
         input_object_type = parent_type #: as singleton(GraphQL::Schema::InputObject)

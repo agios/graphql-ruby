@@ -128,6 +128,107 @@ describe GraphQL::Schema::Scalar do
     end
   end
 
+  describe "JSON literals whose keys match the field's or directive's other arguments" do
+    class JsonKeyCollisionSchema < GraphQL::Schema
+      class Filter < GraphQL::Schema::InputObject
+        argument :count, Integer
+      end
+
+      class Choice < GraphQL::Schema::InputObject
+        one_of
+        argument :a, String, required: false
+        argument :b, String, required: false
+      end
+
+      class Annotate < GraphQL::Schema::Directive
+        locations(GraphQL::Schema::Directive::FIELD)
+        argument :json, GraphQL::Types::JSON, required: false
+        argument :filter, Filter, required: false
+      end
+
+      class Query < GraphQL::Schema::Object
+        field :echo, GraphQL::Types::JSON, resolve_static: true do
+          argument :json, GraphQL::Types::JSON, required: false
+          argument :filter, Filter, required: false
+          argument :choice, Choice, required: false
+        end
+
+        def self.echo(_context, json: nil, filter: nil, choice: nil)
+          json
+        end
+
+        def echo(json: nil, filter: nil, choice: nil)
+          json
+        end
+      end
+
+      class ArgumentDefinitionsAnalyzer < GraphQL::Analysis::Analyzer
+        def initialize(query)
+          super
+          @definitions = []
+        end
+
+        def on_enter_argument(node, _parent, visitor)
+          @definitions << [node.name, visitor.argument_definition&.path]
+        end
+
+        def result
+          @definitions
+        end
+      end
+
+      query(Query)
+      directive(Annotate)
+    end
+
+    [
+      { "filter" => { "count" => "x" } },
+      { "filter" => { "other" => 1 } },
+      { "choice" => { "a" => "x", "b" => "y" } },
+      { "choice" => { "a" => nil } },
+    ].each do |value|
+      [value, { "x" => value }, { "x" => { "y" => value } }, { "x" => [value] }].each do |json|
+        literal = GraphQL::Language.serialize(json)
+
+        it "accepts #{literal} in a field argument" do
+          res = JsonKeyCollisionSchema.execute("{ echo(json: #{literal}) }")
+          assert_graphql_equal({ "data" => { "echo" => json } }, res)
+        end
+
+        it "accepts #{literal} in a directive argument" do
+          res = JsonKeyCollisionSchema.execute("{ echo(json: 1) @annotate(json: #{literal}) }")
+          assert_graphql_equal({ "data" => { "echo" => 1 } }, res)
+        end
+      end
+    end
+
+    it "still validates the other arguments" do
+      res = JsonKeyCollisionSchema.execute('{ echo(json: { filter: {} }, filter: {}, choice: { a: "x", b: "y" }) }')
+      assert_equal [
+        "Argument 'count' on InputObject 'Filter' is required. Expected type Int!",
+        "OneOf Input Object 'Choice' must specify exactly one key.",
+      ], res["errors"].map { |err| err["message"] }.grep(/required|exactly one/).sort
+    end
+
+    it "rejects nested variables because of the scalar, not the matching argument" do
+      res = JsonKeyCollisionSchema.execute("query($c: JSON) { echo(json: { x: { filter: { count: $c } } }) }")
+      assert_equal ["Argument 'json' on Field 'echo' has an invalid value ({x: {filter: {count: $c}}}). Expected type 'JSON'."], res["errors"].map { |err| err["message"] }
+    end
+
+    it "doesn't give analyzers argument definitions inside the scalar" do
+      query = GraphQL::Query.new(JsonKeyCollisionSchema, "{ echo(json: { x: { filter: { count: 1 } } }, filter: { count: 1 }) }")
+      result = GraphQL::Analysis.analyze_query(query, [JsonKeyCollisionSchema::ArgumentDefinitionsAnalyzer]).first
+      assert_equal [
+        ["json", "Query.echo.json"],
+        ["x", nil],
+        ["filter", nil],
+        ["count", nil],
+        ["filter", "Query.echo.filter"],
+        ["count", "Filter.count"],
+      ], result
+    end
+  end
+
   describe "raising CoercionError" do
     class CoercionErrorSchema < GraphQL::Schema
       class CustomScalar < GraphQL::Schema::Scalar

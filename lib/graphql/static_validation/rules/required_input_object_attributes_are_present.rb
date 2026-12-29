@@ -17,29 +17,17 @@ module GraphQL
 
       private
 
-      #: (GraphQL::StaticValidation::ValidationContext context, GraphQL::Language::Nodes::Argument parent) -> GraphQL::Schema::Member::type_definition?
-      def get_parent_type(context, parent)
-        # If argument_definition is defined we're at nested object
-        # and need to refer to the containing input object type rather
-        # than the field_definition.
-        # h/t @rmosolgo
-        arg_defn = context.argument_definition
-
-        # Double checking that arg_defn is an input object as nested
-        # scalars, namely JSON, can make it to this branch
-        defn = if arg_defn && arg_defn.type.unwrap.kind.input_object?
-          arg_defn.type.unwrap
-        else
-          context.directive_definition || context.field_definition
-        end
-
-        parent_type = context.types.argument(defn, parent_name(parent, defn))
-        parent_type ? parent_type.type.unwrap : nil
+      # The type of the argument which the current input object literal was given to.
+      # It's `nil` inside custom scalar literals (eg, JSON), because their keys don't have definitions.
+      #: () -> GraphQL::Schema::Member::type_definition?
+      def get_parent_type
+        arg_defn = current_argument_definition
+        arg_defn ? arg_defn.type.unwrap : nil
       end
 
       #: (GraphQL::Language::Nodes::InputObject ast_node, GraphQL::StaticValidation::ValidationContext context, GraphQL::Language::Nodes::Argument parent) -> void
       def validate_input_object(ast_node, context, parent)
-        parent_type = get_parent_type(context, parent)
+        parent_type = get_parent_type
         return unless parent_type && parent_type.kind.input_object?
 
         required_fields = context.types.arguments(parent_type)

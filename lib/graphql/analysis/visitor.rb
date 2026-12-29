@@ -209,6 +209,9 @@ module GraphQL
           else
             nil
           end
+        elsif parent.is_a?(GraphQL::Language::Nodes::InputObject)
+          # This is a key inside a custom scalar literal (eg, JSON), so it has no definition.
+          nil
         elsif (directive_defn = @directive_definitions.last)
           @types.argument(directive_defn, node.name)
         elsif (field_defn = @field_definitions.last)

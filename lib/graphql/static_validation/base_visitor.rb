@@ -190,6 +190,10 @@ module GraphQL
             else
               nil
             end
+          elsif parent.is_a?(GraphQL::Language::Nodes::InputObject)
+            # This is a key inside a custom scalar literal (eg, JSON), so it has no definition.
+            # Don't mistake it for an argument of the field or directive.
+            nil
           elsif (directive_defn = @current_directive_definition)
             @types.argument(directive_defn, node.name)
           elsif (field_defn = @current_field_definition)
@@ -313,6 +317,11 @@ module GraphQL
 
       #: singleton(GraphQL::Schema)
       attr_reader :schema
+
+      # The definition of the argument being visited, or `nil` if it doesn't have one.
+      # (`context.argument_definition` returns the definition of the argument _around_ this one.)
+      #: GraphQL::Schema::Argument?
+      attr_reader :current_argument_definition
 
       # The path entries for every level visited so far. Only the first `path_depth` of them are current; see [path](rdoc-ref:#path).
       #: () -> Array[String | Integer]
